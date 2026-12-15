@@ -261,6 +261,13 @@ import { toast, confirmDialog } from '../ui.js';
     }
 
     try{
+      const searchInput = document.getElementById('reservationsSearchInput');
+      searchInput.addEventListener('input', () => renderTable());
+    }catch(err){
+      console.error('[reservations search] failed to wire up:', err);
+    }
+
+    try{
       closeQrScanner.addEventListener('click', async () => {
         if(qrScanner){
           try{ await qrScanner.stop(); }catch{ /* already stopped — fine */ }
@@ -272,11 +279,45 @@ import { toast, confirmDialog } from '../ui.js';
     }
   }
 
+  // Last list fetched by render(), so typing in the search box filters
+  // without hitting the database on every keystroke.
+  let lastReservations = [];
+
+  // Matches a reservation against the vendor's search text: phone
+  // digits (any format, "5512 3456" or "+974 5512 3456"), customer
+  // name, or pickup code. Runs on the vendor's own rows only - those
+  // come from the vendor-scoped RLS select, nothing new is exposed.
+  function matchesSearch(r, query){
+    const q = (query || '').trim().toLowerCase();
+    if(!q) return true;
+    const qDigits = q.replace(/[^0-9]/g, '');
+    if(qDigits.length >= 4){
+      const phoneDigits = String(r.customer_phone || '').replace(/[^0-9]/g, '');
+      // drop a typed 974 / 00974 prefix so either form matches
+      const localDigits = qDigits.replace(/^(00974|974)(?=\d{8}$)/, '');
+      if(phoneDigits.includes(localDigits)) return true;
+    }
+    if(String(r.customer_name || '').toLowerCase().includes(q)) return true;
+    if(String(r.pickup_code || '').toLowerCase() === q) return true;
+    return false;
+  }
+
+  function searchQuery(){
+    const input = document.getElementById('reservationsSearchInput');
+    return input ? input.value : '';
+  }
+
   async function render(){
     const body = document.getElementById('reservationsTableBody');
-    const banner = document.getElementById('reservationsFilterBanner');
     body.innerHTML = `<tr><td colspan="5">Loading…</td></tr>`;
-    const allReservations = await Store.getReservationsByVendor(DashboardState.vendor.id);
+    lastReservations = await Store.getReservationsByVendor(DashboardState.vendor.id);
+    renderTable();
+  }
+
+  function renderTable(){
+    const body = document.getElementById('reservationsTableBody');
+    const banner = document.getElementById('reservationsFilterBanner');
+    const allReservations = lastReservations;
 
     const filter = DashboardState.reservationsFilter;
     if(banner){
@@ -301,14 +342,19 @@ import { toast, confirmDialog } from '../ui.js';
       if(filter === 'collected') return r.status === 'collected';
       return true;
     };
-    const reservations = allReservations.filter(matchesFilter);
+    const query = searchQuery();
+    const reservations = allReservations
+      .filter(matchesFilter)
+      .filter(r => matchesSearch(r, query));
 
     if(allReservations.length === 0){
       body.innerHTML = `<tr><td colspan="5">No reservations yet.</td></tr>`;
       return;
     }
     if(reservations.length === 0){
-      body.innerHTML = `<tr><td colspan="5">No reservations match this filter.</td></tr>`;
+      body.innerHTML = query.trim()
+        ? `<tr><td colspan="5">No reservations match "${esc(query.trim())}".</td></tr>`
+        : `<tr><td colspan="5">No reservations match this filter.</td></tr>`;
       return;
     }
     body.innerHTML = reservations.map(r => `

@@ -280,6 +280,18 @@
         <div><h1>Reservations</h1><p>All reservations across your listings.</p></div>
       </div>
       <div id="reservationsFilterBanner" style="display:none;"></div>
+      <!-- For a customer who lost their pickup code and the phone they
+           booked with: the public phone lookup no longer shows codes,
+           so the vendor finds the booking here and checks the name. -->
+      <div class="reservations-search">
+        <label for="reservationsSearchInput">Find a reservation</label>
+        <input
+          type="search"
+          id="reservationsSearchInput"
+          placeholder="Customer phone, name or code"
+          autocomplete="off">
+        <p class="hint">Lost code? Search the customer's phone number and check their name before handing over.</p>
+      </div>
       <table class="data-table">
         <thead><tr><th>Code</th><th>Item</th><th>Customer</th><th>Window</th><th>Status</th></tr></thead>
         <tbody id="reservationsTableBody"></tbody>

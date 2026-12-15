@@ -187,7 +187,7 @@ create policy "vendors can delete their own listings"
 -- RESERVATIONS
 -- No direct client INSERT/SELECT-all — all writes go through
 -- create_reservation_safe(); phone lookups go through
--- get_reservations_by_phone(); vendor-side detail lookups go through
+-- get_reservations_by_phone() (no codes or ids); vendor-side detail lookups go through
 -- get_reservation_with_flag(). See "KNOWN LIVE ISSUE" note above re:
 -- the duplicate SELECT policy.
 -- ============================================================
@@ -592,7 +592,10 @@ grant execute on function create_reservation_safe(uuid, text, text, integer) to 
 -- customer_id (anything reserved while logged in, going forward) OR
 -- by the account's own stored phone number (so signing up doesn't
 -- orphan reservations made anonymously before the account existed).
-create or replace function get_my_reservation_history()
+-- Since 2026-12-15 (20261215_hide_pickup_codes_from_phone_lookup):
+-- phone-only matches come back without id, pickup_code or name,
+-- because the account's phone number is never verified.
+create or replace function public.get_my_reservation_history()
 returns setof reservations
 language plpgsql
 security definer
@@ -609,14 +612,27 @@ begin
   from public.customers
   where id = auth.uid();
 
+  -- Linked rows come back whole. Rows matched only by the account's
+  -- phone number (never verified) come back without the id, the
+  -- pickup code or the booker's name, the same as the public lookup.
   return query
-    select * from public.reservations
-    where customer_id = auth.uid()
-       or (v_phone is not null and customer_phone = v_phone)
-    order by created_at desc;
+    select
+      case when r.customer_id = auth.uid() then r.id end,
+      r.listing_id, r.vendor_id, r.vendor_name, r.item_name, r.price,
+      case when r.customer_id = auth.uid() then r.customer_name end,
+      r.customer_phone,
+      case when r.customer_id = auth.uid() then r.pickup_code end,
+      r.pickup_start, r.pickup_end, r.status, r.created_at, r.quantity,
+      r.verified_at, r.customer_id
+    from public.reservations r
+    where r.customer_id = auth.uid()
+       or (v_phone is not null and r.customer_phone = v_phone)
+    order by r.created_at desc;
 end;
 $$;
-grant execute on function get_my_reservation_history() to authenticated;
+
+revoke all on function public.get_my_reservation_history() from public, anon;
+grant execute on function public.get_my_reservation_history() to authenticated;
 
 -- Requires being logged in - an anonymous reservation (no
 -- customer_id) has no self-service cancellation path in v1, a
@@ -767,10 +783,13 @@ end;
 $$;
 grant execute on function get_my_vendor_profile() to authenticated;
 
-create or replace function get_reservations_by_phone(p_phone text)
+-- Since 2026-12-15 (20261215_hide_pickup_codes_from_phone_lookup):
+-- public, so it returns no id (the QR encodes it) and no pickup_code.
+create function public.get_reservations_by_phone(p_phone text)
 returns table(
-  id uuid, item_name text, vendor_name text, quantity integer, pickup_code text,
-  pickup_start timestamptz, pickup_end timestamptz, status text, created_at timestamptz
+  item_name text, vendor_name text, quantity integer,
+  pickup_start timestamptz, pickup_end timestamptz,
+  status text, created_at timestamptz
 )
 language plpgsql
 security definer
@@ -781,11 +800,15 @@ declare
 begin
   normalized := normalize_qatar_phone(p_phone);
   if normalized is null then
-    return;
+    return;  -- invalid number: return zero rows, never an error that
+             -- would confirm anything about stored data
   end if;
 
+  -- Deliberately no id (the QR code encodes it) and no pickup_code:
+  -- this function is public, so nothing it returns may be enough to
+  -- collect the order.
   return query
-    select r.id, r.item_name, r.vendor_name, r.quantity, r.pickup_code,
+    select r.item_name, r.vendor_name, r.quantity,
            r.pickup_start, r.pickup_end, r.status, r.created_at
     from reservations r
     where r.customer_phone = normalized
@@ -793,7 +816,9 @@ begin
     limit 50;
 end;
 $$;
-grant execute on function get_reservations_by_phone(text) to anon, authenticated;
+
+revoke all on function public.get_reservations_by_phone(text) from public;
+grant execute on function public.get_reservations_by_phone(text) to anon, authenticated;
 
 create or replace function get_reservation_with_flag(p_pickup_code text)
 returns jsonb
@@ -1185,6 +1210,9 @@ begin
 end;
 $$;
 -- execute intentionally not granted to anon/authenticated - cron-only.
+-- (Live default privileges had granted it anyway; revoked explicitly in
+-- 20261215_hide_pickup_codes_from_phone_lookup.)
+revoke all on function prune_reservation_attempts() from public, anon, authenticated;
 
 select cron.schedule(
   'prune-reservation-attempts',

@@ -19,6 +19,7 @@ import { Store } from './store.js';
 import { Fmt } from './utils.js';
 import { esc } from './escape.js';
 import { toast, confirmDialog } from './ui.js';
+import { SavedPickups } from './saved-pickups.js';
 
 const overlay = document.getElementById('customerAuthOverlay');
 const form = document.getElementById('customerAuthForm');
@@ -101,10 +102,19 @@ async function renderHistory(){
 
   pickupList.innerHTML = reservations.map(r => {
     const note = statusNote(r.status);
-    // Only a still-pending reservation can be cancelled - the RPC
-    // enforces this server-side too, this just avoids showing a button
-    // that would always fail.
-    const canCancel = r.status === 'reserved';
+    // Rows matched only by the account's phone number (never verified)
+    // come back from get_my_reservation_history without id or
+    // pickup_code. Fill them in from this device if it made the
+    // booking; otherwise the code stays on the phone that booked it.
+    const saved = r.pickup_code ? null : SavedPickups.find(r);
+    const reservationId = r.id || saved?.id || null;
+    const pickupCode = r.pickup_code || saved?.pickup_code || null;
+    const isPending = r.status === 'reserved';
+    // Only a still-pending reservation that belongs to this account can
+    // be cancelled - cancel_reservation() checks customer_id
+    // server-side too, this just avoids a button that would always fail.
+    const canCancel = isPending && !!r.id;
+    const canShowQr = isPending && !!reservationId && !!pickupCode;
     return `
       <div class="pickup-row">
         <div class="pickup-row-info">
@@ -112,19 +122,23 @@ async function renderHistory(){
           <span>${esc(r.vendor_name)} · ${Fmt.time(r.pickup_start)}–${Fmt.time(r.pickup_end)}</span>
         </div>
 
-        <span class="pickup-code-tag">${esc(r.pickup_code)}</span>
+        ${pickupCode
+          ? `<span class="pickup-code-tag">${esc(pickupCode)}</span>`
+          : `<span class="pickup-code-hidden">Code on the phone you booked with</span>`}
         <span class="status-pill status-${esc(r.status)}">${esc(note || r.status)}</span>
 
-        ${canCancel ? `
+        ${canShowQr ? `
           <button
             type="button"
             class="btn btn-ghost btn-sm pickup-show-qr"
-            data-reservation-id="${esc(r.id)}"
-            data-pickup-code="${esc(r.pickup_code)}"
+            data-reservation-id="${esc(reservationId)}"
+            data-pickup-code="${esc(pickupCode)}"
             data-pickup-start="${esc(r.pickup_start)}"
             data-pickup-end="${esc(r.pickup_end)}">
             Show QR
           </button>
+        ` : ''}
+        ${canCancel ? `
           <button
             type="button"
             class="btn btn-ghost btn-sm pickup-cancel"
