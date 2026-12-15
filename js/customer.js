@@ -2,6 +2,7 @@ import { Store } from './store.js';
 import { Fmt, ListingState } from './utils.js';
 import { esc, escUrl } from './escape.js';
 import { toast } from './ui.js';
+import { SavedPickups } from './saved-pickups.js';
 (() => {
   let activeFilter = 'all';
   let searchQuery = '';
@@ -368,6 +369,9 @@ import { toast } from './ui.js';
 
     try{
       const res = await Store.createReservation(pendingListing, name, phone, reserveQty);
+      // Keep the code on this device: the public phone lookup no longer
+      // returns it, so this is how "Find my pickups" can show it again.
+      SavedPickups.save(res);
       reserveOverlay.classList.remove('show');
       document.getElementById('confirmCode').textContent = res.pickup_code;
       
@@ -414,28 +418,48 @@ import { toast } from './ui.js';
         return;
       }
 
-      pickupList.innerHTML = reservations.map(r => `
-        <div class="pickup-row">
-          <div class="pickup-row-info">
-            <strong>${esc(r.item_name)}${esc(r.quantity) > 1 ? ` ×${esc(r.quantity)}` : ''}</strong>
-            <span>${esc(r.vendor_name)} · ${Fmt.time(r.pickup_start)}–${Fmt.time(r.pickup_end)}</span>
-          </div>
-
-          <span class="pickup-code-tag">${esc(r.pickup_code)}</span>
-
-          <span class="status-pill status-${esc(r.status)}">${esc(r.status)}</span>
-
-          <button
+      // The lookup no longer returns pickup codes or reservation ids
+      // (anyone can search any number). A code shows only when this
+      // device made the booking and saved it.
+      pickupList.innerHTML = reservations.map(r => {
+        const saved = SavedPickups.find(r);
+        const codeHtml = saved
+          ? `<span class="pickup-code-tag">${esc(saved.pickup_code)}</span>`
+          : `<span class="pickup-code-hidden">Code on the phone you booked with</span>`;
+        const qrHtml = saved && r.status === 'reserved'
+          ? `<button
             type="button"
             class="btn btn-ghost btn-sm pickup-show-qr"
-            data-reservation-id="${esc(r.id)}"
-            data-pickup-code="${esc(r.pickup_code)}"
+            data-reservation-id="${esc(saved.id)}"
+            data-pickup-code="${esc(saved.pickup_code)}"
             data-pickup-start="${esc(r.pickup_start)}"
             data-pickup-end="${esc(r.pickup_end)}">
             Show QR
-          </button>
+          </button>`
+          : '';
+        return `
+        <div class="pickup-row">
+          <div class="pickup-row-info">
+            <strong>${esc(r.item_name)}${Number(r.quantity) > 1 ? ` ×${esc(r.quantity)}` : ''}</strong>
+            <span>${esc(r.vendor_name)} · ${Fmt.time(r.pickup_start)}–${Fmt.time(r.pickup_end)}</span>
+          </div>
+
+          ${codeHtml}
+
+          <span class="status-pill status-${esc(r.status)}">${esc(r.status)}</span>
+
+          ${qrHtml}
         </div>
-      `).join('');
+      `;
+      }).join('');
+
+      if(reservations.some(r => r.status === 'reserved' && !SavedPickups.find(r))){
+        pickupList.insertAdjacentHTML('beforeend', `
+          <p class="hint pickup-lost-code-hint">
+            Lost your code? Give the vendor your phone number at pickup. They can find your booking and check your name.
+          </p>
+        `);
+      }
 
       pickupList.querySelectorAll('.pickup-show-qr').forEach(button => {
         button.addEventListener('click', () => {
@@ -468,7 +492,7 @@ import { toast } from './ui.js';
 
     }catch(err){
       pickupList.innerHTML =
-        `<div class="empty-state"><h3>Error: ${err.message}</h3></div>`;
+        `<div class="empty-state"><h3>Error: ${esc(err.message)}</h3></div>`;
     }
   }
 

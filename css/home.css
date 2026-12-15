@@ -286,3 +286,8 @@
 .map-popup-item-price { color: #2F6E67; font-weight: 600; }
 .map-popup-item-price span { color: #888; font-weight: 400; }
 .map-popup-row .btn { flex-shrink: 0; padding: 4px 8px; font-size: 11px; margin: 0; }
+
+/* Shown in "Your pickups" when the code isn't saved on this device.
+   The public phone lookup never returns pickup codes. */
+.pickup-code-hidden{ font-size:0.75rem; color:rgba(36,31,26,0.55); max-width:12rem; }
+.pickup-lost-code-hint{ font-size:0.8rem; color:rgba(36,31,26,0.6); margin-top:12px; }

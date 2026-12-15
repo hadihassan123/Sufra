@@ -193,3 +193,10 @@ table.data-table tr:last-child td{ border-bottom:none; }
 
 #qr-reader { width:100%; max-width:400px; margin:20px auto; }
 #qrScannerOverlay .modal-box { max-width:520px; }
+
+/* Reservations search - lets a vendor find a booking by the customer's
+   phone when the customer lost their pickup code. */
+.reservations-search{ max-width:480px; margin:0 0 16px; }
+.reservations-search label{ display:block; font-size:0.8rem; font-weight:600; margin-bottom:6px; }
+.reservations-search input{ width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+.reservations-search .hint{ font-size:0.78rem; color:rgba(36,31,26,0.55); margin-top:6px; }
