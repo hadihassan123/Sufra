@@ -1,0 +1,18 @@
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # daily, 6:17 AM Qatar
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read one listing from Supabase
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "https://yplswfpbcssfmgeejcpy.supabase.co/rest/v1/listings?select=id&limit=1" \
+            -H "apikey: sb_publishable_kfnNb7_q_uit69VvbXqCkQ_K64miK3y")
+          echo "Supabase answered $code"
+          test "$code" = "200"
